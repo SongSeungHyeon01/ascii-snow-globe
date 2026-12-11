@@ -299,6 +299,20 @@ fileIn.addEventListener('change',async()=>{
   fileUrl=URL.createObjectURL(f);fileName=f.name.replace(/\.[^.]+$/,'');
   audio.src=fileUrl;mode='file';musicOn=false;await play();
 });
+// 들어오자마자 재생 시도 → 브라우저가 막으면 첫 터치/클릭/키 입력 때 시작
+function autoStart(){
+  try{if(!ac)initAudio()}catch(e){return}
+  if(ac.state==='running'){play();return}
+  st.textContent='화면을 아무 곳이나 누르면 음악이 나와요 ♪';
+  const EV=['pointerdown','keydown','touchstart'];
+  const go=e=>{
+    EV.forEach(n=>removeEventListener(n,go,true));
+    if(musicOn||(e.target&&e.target.closest&&e.target.closest('#music,label.file')))return;
+    play();
+  };
+  EV.forEach(n=>addEventListener(n,go,true));
+}
+autoStart();
 document.addEventListener('visibilitychange',()=>{if(!musicOn)return;
   if(mode==='box'&&ac){document.hidden?ac.suspend():ac.resume()}
   else if(mode==='file'){document.hidden?audio.pause():audio.play().catch(()=>{})}});
