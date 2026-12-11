@@ -2,6 +2,8 @@
 
 글자로만 그린 스노우볼 애니메이션. 재미로 만든 크리스마스 장난감입니다.
 
+**▶ 웹에서 바로 보기: https://songseunghyeon01.github.io/ascii-snow-globe/**
+
 눈이 내려 바닥에 쌓이고, 흔들면 다시 휘날립니다.
 
 ## 터미널 버전 (Python)
