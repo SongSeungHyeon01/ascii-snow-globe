@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ASCII 스노우볼</title>
+<meta name="claude:search" content="An animated ASCII-art snow globe drawn entirely in text characters on a black night sky full of twinkling stars and shooting stars. Snow falls inside a glass globe around a little tree and a snowman and piles up on the ground while optional music-box carols play, or a music file the viewer picks; tapping the globe or the shake button shakes it and sends the snow swirling. A Christmas text-art animation, like a terminal snow globe.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Gowun+Dodum&display=swap" rel="stylesheet">
+<style>
+/* VOICE: quiet, cosy winter night; a small toy you pick up and shake.
+   IDEA: a terminal snow globe — text characters as the whole world.
+   PICTURE: the ASCII globe itself, large and centred, glowing on the night.
+   COLOUR and TYPE: deep night navy, ice-blue glass, white snow, red/gold accents; JetBrains Mono + Gowun Dodum.
+   LAYOUT: one centred column: small title, globe, one shake button and a hint. */
+:root{color-scheme:dark;--bg:#000;--bg2:#000;--ink:#f2f2f2;--mute:#9a9a9a;--accent:#e2453c}
+:root[data-theme=light],:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{background:var(--bg)}
+body{margin:0;background:radial-gradient(120% 80% at 50% 30%,var(--bg2),var(--bg) 70%) var(--bg);color:var(--ink);
+  font:16px/1.55 "Gowun Dodum",system-ui,sans-serif;overflow-x:clip;display:flex;flex-direction:column;align-items:center;justify-content:safe center;
+  padding:clamp(20px,4vw,48px) 12px;gap:18px;min-height:100vh}
+h1{margin:0;font-size:clamp(26px,5vw,40px);line-height:1.05;font-weight:400;text-wrap:balance;text-align:center}
+.sub{margin:-8px 0 0;color:var(--mute);font-size:15px;text-align:center}
+.stage{width:100%;display:flex;justify-content:center;cursor:pointer;-webkit-tap-highlight-color:transparent}
+canvas#g{display:block;user-select:none;transition:transform .05s}
+.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap;justify-content:center}
+button{font:inherit;font-size:16px;min-height:44px;padding:0 22px;border-radius:999px;border:1px solid #ffffff30;
+  background:var(--accent);color:#fff;cursor:pointer;box-shadow:0 6px 20px #e2453c40}
+button.ghost{background:transparent;box-shadow:none;color:var(--ink)}
+button:focus-visible{outline:3px solid #9fd0ff;outline-offset:3px}
+#sky{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}
+body>*:not(#sky){position:relative;z-index:1}
+.hint{color:var(--mute);font-size:13px;text-align:center;max-width:60ch;margin:0}
+.music{margin-top:-6px}
+label.file{display:inline-flex;align-items:center;min-height:44px;padding:0 22px;border-radius:999px;border:1px solid #ffffff30;cursor:pointer;color:var(--ink)}
+label.file:focus-within{outline:3px solid #9fd0ff;outline-offset:3px}
+label.file input{position:absolute;width:1px;height:1px;opacity:0}
+.now{margin:-4px 0 0;min-height:1.4em;color:#ffd76a;font-size:14px;text-align:center}
+@media (prefers-reduced-motion:reduce){canvas#g{transition:none}}
+</style>
+</head>
+<body>
+<canvas id="sky" aria-hidden="true"></canvas>
+<div class="stage" id="stage" title="눌러서 흔들기"><canvas id="g" role="img" aria-label="ASCII 문자로 그린 스노우볼 애니메이션"></canvas></div>
+<div class="row">
+  <button id="shake">흔들기</button>
+  <button id="pause" class="ghost">일시정지</button>
+</div>
+<div class="row music">
+  <button id="music" class="ghost" aria-pressed="false">♪ 음악 켜기</button>
+  <button id="next" class="ghost" hidden>오르골로 돌아가기</button>
+  <label class="file ghost">내 음악 파일<input id="file" type="file" accept="audio/*"></label>
+</div>
+<p class="now" id="now" aria-live="polite"></p>
+<p class="hint">스노우볼을 누르거나 스페이스바를 눌러도 흔들려요. ♪ 버튼은 오르골로 We Wish You a Merry Christmas를 들려주고, 내 음악 파일을 고르면 그 곡을 반복 재생해요. 파일은 이 브라우저 안에서만 재생돼요. 16초마다 저절로 흔들립니다.</p>
+
+<script>
+{
+const W=64,H=25,CX=32,CY=11,RX=21,RY=10,BASE_Y=CY+RY-1,GROUND_Y=CY+6;
+const FPS=20,SHAKE_EVERY=16,SHAKE_TIME=1.3,N_FLAKES=55,MAX_PILE=2;
+const C={glass:'#87d7ff',glare:'#d7ffff',snow:'#ffffff',snowDim:'#d0d0d0',ground:'#eeeeee',ground2:'#bcbcbc',
+  base:'#af5f00',baseDark:'#875f00',text:'#ffd700',tree:'#00af00',tree2:'#008700',star:'#ffff00',trunk:'#875f00',
+  hat:'#ff3030',band:'#ffffff',face:'#ffffff',nose:'#ff8700',arm:'#af5f00',btn:'#707070',sky:'#6a6aa8',hint:'#6c6c6c'};
+const rnd=(a,b)=>a+Math.random()*(b-a), pick=a=>a[Math.floor(Math.random()*a.length)];
+const key=(x,y)=>x+','+y;
+
+// 유리 외곽선
+const outline=new Map(), rowBounds={}, TOP_Y=CY-RY;
+const halfW=yb=>{const v=1-((yb-CY)/RY)**2;return v>0?RX*Math.sqrt(v):0};
+const MIR={'/':'\\','\\':'/'};
+const rnd0=v=>Math.round(v);
+for(let y=TOP_Y;y<BASE_Y;y++){
+  const outer=y<CY?halfW(y+.5):halfW(y-.5), inner=y<CY?halfW(y-.5):halfW(y+.5);
+  const a=CX-rnd0(outer), b=CX-rnd0(inner);
+  if(y===TOP_Y){for(let x=a+1;x<2*CX-a;x++)outline.set(key(x,y),'_');rowBounds[y]=null;continue}
+  const L=b-a; let left;
+  if(L<=0)left='|';
+  else if(L===1)left=y<CY?'/':'\\';
+  else if(L===2)left=y<CY?".'":"'.";
+  else left=y<CY?('.-'+'-'.repeat(L-3)+"'"):("'-"+'-'.repeat(L-3)+'.');
+  [...left].forEach((ch,i)=>{outline.set(key(a+i,y),ch);outline.set(key(2*CX-a-i,y),MIR[ch]||ch)});
+  rowBounds[y]=[a+left.length-1,2*CX-a-left.length+1];
+}
+const insideEllipse=(x,y)=>((x-CX)/RX)**2+((y-CY)/RY)**2<1;
+const interior=new Set(), interiorList=[];
+for(const y in rowBounds){const b=rowBounds[y];if(!b)continue;for(let x=b[0]+1;x<b[1];x++){interior.add(key(x,+y));interiorList.push([x,+y])}}
+
+// 트리 + 눈사람
+const TREE=[["   *   ","   S   "],["  /^\\  ","  GgG  "],[" /^^^\\ "," GgggG "],["/^^^^^\\","GgggggG"],["  |||  ","  TTT  "]];
+const SNOWMAN=[["   ___   ","   HHH   "],[" _|___|_ "," HHBBBHH "],["  (o>o)  ","  FFNFF  "],[" \\( : )/ "," AFFbFFA "],[" (  :  ) "," FFFbFFF "]];
+const PAL={S:C.star,G:C.tree,g:C.tree2,T:C.trunk,H:C.hat,B:C.band,F:C.face,N:C.nose,A:C.arm,b:C.btn};
+const objects=new Map();
+function place(art,left,bottom){const top=bottom-art.length+1;
+  art.forEach(([line,cm],r)=>[...line].forEach((ch,c)=>{if(ch!==' ')objects.set(key(left+c,top+r),[ch,PAL[cm[c]]])}))}
+place(TREE,CX-13,GROUND_Y-1);place(SNOWMAN,CX+2,GROUND_Y-1);
+
+// 바닥 눈
+const baseTop={},top={},settle={};
+for(let x=0;x<W;x++){for(let y=GROUND_Y;y<BASE_Y;y++){if(interior.has(key(x,y))){baseTop[x]=y;top[x]=y;settle[x]=0;break}}}
+
+// 받침대
+const baseCells=new Map();
+function putC(y,text,colFn){const left=CX-Math.floor(text.length/2);[...text].forEach((ch,i)=>baseCells.set(key(left+i,y),[ch,colFn(ch)]))}
+const bw=2*RX-8, msg='MERRY  CHRISTMAS';
+const center=(s,w)=>{const l=Math.floor((w-s.length)/2);return ' '.repeat(l)+s+' '.repeat(w-s.length-l)};
+putC(BASE_Y,'_/'+'‾'.repeat(bw-2)+'\\_',()=>C.baseDark);
+putC(BASE_Y+1,'|'+center(msg,bw+2)+'|',ch=>ch==='|'?C.base:C.text);
+putC(BASE_Y+2,'/'+'_'.repeat(bw+2)+'\\',()=>C.base);
+putC(BASE_Y+3,'‾'.repeat(bw+6),()=>C.baseDark);
+
+// 반사광
+const glare=new Map();
+for(let i=0;i<5;i++){const t=Math.PI*(1.13+.05*i),gx=Math.round(CX+.8*RX*Math.cos(t)),gy=Math.round(CY+.8*RY*Math.sin(t));
+  if(interior.has(key(gx,gy)))glare.set(key(gx,gy),[(i===0||i===4)?"'":'/',C.glare])}
+
+// 별
+const sky=[];for(let y=0;y<BASE_Y+4;y++)for(let x=0;x<W;x++){const k=key(x,y);if(!insideEllipse(x,y)&&!outline.has(k)&&!baseCells.has(k))sky.push([x,y,rnd(0,6.28)])}
+const stars=[];for(let i=0;i<48;i++)stars.push(sky.splice(Math.floor(Math.random()*sky.length),1)[0]);
+
+function blocked(x,y){const k=key(x,y);return !interior.has(k)||objects.has(k)||(x in top&&y>=top[x])}
+const TOP_ROWS=[CY-RY+1,CY-RY+5];
+function freeCells(anywhere){return interiorList.filter(([x,y])=>(anywhere||(y>=TOP_ROWS[0]&&y<TOP_ROWS[1]))&&!blocked(x,y))}
+function resetFlake(f,anywhere){const [x,y]=pick(freeCells(anywhere));
+  f.x=x+Math.random()-.5;f.y=y;f.vx=0;f.vy=rnd(.05,.2);f.term=rnd(.12,.3);f.ch=pick([...'**.·+']);f.seed=Math.random()*100;return f}
+function land(x){
+  if(!(x in top))return;
+  if(++settle[x]<4)return; settle[x]=0;
+  const lower=[x-1,x+1].filter(n=>n in top&&top[n]>top[x]);
+  const tgt=lower.length?lower.reduce((a,b)=>top[a]>=top[b]?a:b):x;
+  const ny=top[tgt]-1;
+  if(top[tgt]>baseTop[tgt]-MAX_PILE&&interior.has(key(tgt,ny))&&!objects.has(key(tgt,ny)))top[tgt]=ny;
+}
+const flakes=Array.from({length:N_FLAKES},()=>resetFlake({},true));
+
+let lastShake, start=performance.now()/1000, paused=false;
+lastShake=start-SHAKE_EVERY+6;
+function shake(){
+  lastShake=performance.now()/1000;
+  for(const x in top){top[x]=baseTop[x];settle[x]=0}
+  for(const f of flakes){f.vy=-rnd(.6,1.6);f.vx=rnd(-1.6,1.6)}
+}
+function step(t,shaking){
+  const g=.035;
+  for(const f of flakes){
+    if(shaking){f.vx+=rnd(-.4,.4);f.vy+=rnd(-.35,.15)}
+    const wind=.12*Math.sin(t*.9+f.seed)+.05*Math.sin(t*2.3+f.seed*2);
+    f.vx+=(wind-f.vx)*(shaking?.02:.08);
+    f.vy=Math.min(f.vy+g,shaking?1.2:f.term);
+    const nx=f.x+f.vx,ny=f.y+f.vy,cx=Math.round(nx),cy=Math.floor(ny);
+    if(!blocked(cx,cy)){f.x=nx;f.y=ny;continue}
+    const ux=Math.round(f.x),uy=Math.floor(f.y);
+    if(f.vy>0&&Math.abs(f.vy)<.7&&cy>uy){
+      if(cx in top&&cy>=top[cx]&&!objects.has(key(cx,cy)))land(cx);
+      resetFlake(f);continue;
+    }
+    f.vx*=-.5;f.vy*=-.3;
+    if(blocked(ux,uy))resetFlake(f);
+  }
+}
+const cv=document.getElementById('g'),ctx=cv.getContext('2d'),stage=document.getElementById('stage');
+const FONT='"JetBrains Mono",Consolas,"Cascadia Mono",ui-monospace,monospace';
+let cw=10,chh=20,dpr=1;
+function fit(){
+  const availW=Math.min(stage.clientWidth,900), availH=Math.max(260,innerHeight-230);
+  cw=Math.max(5,Math.min(12,availW/W,availH/H/2.05));chh=cw*2.05;dpr=devicePixelRatio||1;
+  cv.style.width=W*cw+'px';cv.style.height=H*chh+'px';
+  cv.width=Math.round(W*cw*dpr);cv.height=Math.round(H*chh*dpr);
+}
+const GLOW=new Set([C.snow,C.glass,C.star,C.text,C.glare,'#fff6c8']);
+function render(t){
+  const grid=Array.from({length:H},()=>Array.from({length:W},()=>[' ','']));
+  const set=(x,y,v)=>{if(x>=0&&x<W&&y>=0&&y<H)grid[y][x]=v};
+  for(const [x,y,ph] of stars){const s=Math.sin(t*(1.5+ph%1.5)+ph);if(s>.35)set(x,y,[s>.93?'*':s>.75?'+':'.',s>.75?'#fff6c8':C.sky])}
+  for(const x in top){const xi=+x;for(let y=top[x];y<BASE_Y;y++){if(!interior.has(key(xi,y)))continue;
+    if(y<baseTop[x])set(xi,y,['░',C.snow]);
+    else if(y===baseTop[x])set(xi,y,[top[x]===baseTop[x]?'▄':'█',C.ground]);
+    else set(xi,y,['█',C.ground2])}}
+  const putMap=m=>{for(const [k,v] of m){const [x,y]=k.split(',').map(Number);set(x,y,v)}};
+  putMap(objects);putMap(glare);
+  for(const f of flakes){const x=Math.round(f.x),y=Math.floor(f.y);
+    if(interior.has(key(x,y))&&grid[y][x][0]===' ')set(x,y,[f.ch,'*+'.includes(f.ch)?C.snow:C.snowDim])}
+  for(const [k,ch] of outline){const [x,y]=k.split(',').map(Number);set(x,y,[ch,C.glass])}
+  putMap(baseCells);
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.clearRect(0,0,W*cw,H*chh);
+  ctx.font=`${(cw/0.6).toFixed(2)}px ${FONT}`;ctx.textAlign='center';ctx.textBaseline='middle';
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    const [ch,c]=grid[y][x]; if(ch===' ')continue;
+    const px=x*cw,py=y*chh;
+    ctx.fillStyle=c;
+    ctx.shadowColor=c;ctx.shadowBlur=GLOW.has(c)?cw*.6:0;
+    if(ch==='█'){ctx.shadowBlur=0;ctx.fillRect(px-.3,py-.3,cw+.6,chh+.6)}
+    else if(ch==='▄'){ctx.shadowBlur=cw*.5;ctx.fillRect(px-.3,py+chh/2,cw+.6,chh/2+.3)}
+    else if(ch==='░'){ctx.shadowBlur=0;ctx.globalAlpha=.75;
+      for(let i=0;i<2;i++)for(let j=0;j<4;j++)ctx.fillRect(px+cw*(.15+.5*i+(j%2)*.25),py+chh*(.06+.25*j),cw*.22,chh*.1);
+      ctx.globalAlpha=1}
+    else if(ch==='‾')ctx.fillRect(px,py+chh*.08,cw+.4,Math.max(1,cw*.14));
+    else if(ch==='_')ctx.fillRect(px,py+chh*.86,cw+.4,Math.max(1,cw*.14));
+    else ctx.fillText(ch,px+cw/2,py+chh/2);
+  }
+  ctx.shadowBlur=0;
+}
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+let acc=0,prev=performance.now();
+function loop(ts){
+  requestAnimationFrame(loop);
+  acc+=ts-prev;prev=ts;
+  if(acc<1000/FPS)return; acc=Math.min(acc-1000/FPS,200);
+  if(paused)return;
+  const now=ts/1000, t=now-start;
+  if(now-lastShake>SHAKE_EVERY)shake();
+  const shaking=now-lastShake<SHAKE_TIME;
+  const jitter=!reduce&&shaking&&now-lastShake<.8?pick([-2,-1,1,2]):0;
+  cv.style.transform=`translateX(${jitter*cw*.7}px)`;
+  step(t,shaking);render(t);
+}
+fit();render(0);requestAnimationFrame(loop);
+addEventListener('resize',()=>{fit();render((performance.now()/1000)-start)});
+if(document.fonts)document.fonts.ready.then(()=>render((performance.now()/1000)-start));
+
+// ── 음악: 오르골 캐럴(퍼블릭 도메인) + 내 음악 파일 ─────────────
+const NOTE={C:0,D:2,E:4,F:5,G:7,A:9,B:11};
+const n2f=n=>{const m=/^([A-G])(#?)(\d)$/.exec(n);return 440*2**((NOTE[m[1]]+(m[2]?1:0)+(+m[3]+1)*12-69)/12)};
+const P=s=>s.trim().split(/\s+/).map(t=>{const [n,b]=t.split(':');return [n==='-'?null:n,+b]});
+const bars=(roots,len)=>roots.trim().split(/\s+/).map(r=>[r,len]);
+// 풀버전: 후렴(We wish…) → 'Good tidings' → 후렴 … 순서로 7절
+const V='D5:1 G5:1 G5:.5 A5:.5 G5:.5 F#5:.5 E5:1 E5:1 E5:1 A5:1 A5:.5 B5:.5 A5:.5 G5:.5 F#5:1 D5:1 D5:1 B5:1 B5:.5 C6:.5 B5:.5 A5:.5 G5:1 E5:1 D5:.5 D5:.5 E5:1 A5:1 F#5:1 G5:2';
+const T='D5:1 G5:1 G5:1 G5:1 F#5:2 F#5:1 G5:1 F#5:1 E5:1 D5:2 A5:1 B5:1 A5:1 G5:1 D6:1 D5:1 D5:.5 D5:.5 E5:1 A5:1 F#5:1 G5:2';
+const VB=[[null,1],...bars('G3 C3 A3 D3 B2 E3',3),['C3',2],['D3',1],['G3',2]];
+const TB=[[null,1],...bars('G3 D3 C3 D3 G3 E3',3),['C3',2],['D3',1],['G3',2]];
+const SONGS=[
+  {name:'We Wish You a Merry Christmas',bpm:120,
+   mel:P([V,T,V,T,V,T,V].join(' ')+' -:4'),
+   bass:[...[VB,TB,VB,TB,VB,TB,VB].flat(),[null,4]]},
+];
+let ac=null,master=null,musicOn=false,timer=null,mode='box',song=0;
+let mi=0,bi=0,mT=0,bT=0;
+function initAudio(){
+  ac=new (window.AudioContext||window.webkitAudioContext)();
+  master=ac.createGain();master.gain.value=.38;
+  const comp=ac.createDynamicsCompressor();comp.threshold.value=-14;comp.ratio.value=6;comp.connect(ac.destination);
+  const dly=ac.createDelay();dly.delayTime.value=.39;
+  const fb=ac.createGain();fb.gain.value=.28;const wet=ac.createGain();wet.gain.value=.35;
+  const lp=ac.createBiquadFilter();lp.type='lowpass';lp.frequency.value=3200;
+  master.connect(comp);master.connect(dly);dly.connect(lp);lp.connect(fb);fb.connect(dly);lp.connect(wet);wet.connect(comp);
+}
+function chime(f,t,vol,dec){
+  for(const [mult,amp,type] of [[1,1,'sine'],[2,.35,'sine'],[4.2,.12,'sine'],[1,.18,'triangle']]){
+    const o=ac.createOscillator(),g=ac.createGain();
+    o.type=type;o.frequency.value=f*mult;
+    g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(vol*amp,t+.004);
+    g.gain.exponentialRampToValueAtTime(.0001,t+dec/(mult>2?2.5:1));
+    o.connect(g);g.connect(master);o.start(t);o.stop(t+dec+.05);
+  }
+}
+function startSong(i,t){song=i%SONGS.length;mi=bi=0;mT=bT=t;showStatus()}
+function schedule(){
+  const S=SONGS[song],beat=60/S.bpm,horizon=ac.currentTime+.25;
+  while(mT<horizon&&mi<S.mel.length){const [n,b]=S.mel[mi++];if(n)chime(n2f(n),mT,.22,1.6);mT+=b*beat}
+  while(bT<horizon&&bi<S.bass.length){const [n,b]=S.bass[bi++];
+    if(n){const f=n2f(n);chime(f,bT,.12,1.2);if(b>=2)chime(f*1.5,bT+beat,.05,.9);if(b>=3)chime(f*2,bT+2*beat,.045,.9)}
+    bT+=b*beat}
+  if(mi>=S.mel.length&&bi>=S.bass.length&&ac.currentTime>Math.max(mT,bT)-.3)startSong(song+1,Math.max(mT,bT));
+}
+const mb=document.getElementById('music'),nb=document.getElementById('next'),st=document.getElementById('now');
+const fileIn=document.getElementById('file'),audio=new Audio();audio.loop=true;let fileName='',fileUrl=null;
+function showStatus(){
+  mb.textContent=musicOn?'♪ 음악 끄기':'♪ 음악 켜기';mb.setAttribute('aria-pressed',musicOn);
+  st.textContent=!musicOn?'':mode==='file'?'재생 중: '+fileName:'오르골: '+SONGS[song].name;
+  nb.hidden=mode!=='file';
+}
+function stopBox(){clearInterval(timer);timer=null;if(master)master.gain.setTargetAtTime(0,ac.currentTime,.08)}
+async function startBox(i){
+  if(!ac)initAudio();
+  if(ac.state==='suspended')await ac.resume();
+  audio.pause();mode='box';
+  master.gain.cancelScheduledValues(ac.currentTime);master.gain.setValueAtTime(.38,ac.currentTime);
+  startSong(i,ac.currentTime+.1);schedule();clearInterval(timer);timer=setInterval(schedule,60);
+}
+async function play(){
+  try{
+    if(mode==='file'&&fileUrl){stopBox();await audio.play()}
+    else await startBox(song);
+    musicOn=true;
+  }catch(e){musicOn=false;st.textContent='재생할 수 없어요. 다른 파일을 골라 보세요.';return}
+  showStatus();
+}
+function stop(){musicOn=false;stopBox();audio.pause();showStatus()}
+mb.addEventListener('click',()=>musicOn?stop():play());
+nb.addEventListener('click',async()=>{
+  mode='box';audio.pause();
+  musicOn=false;await play();
+});
+fileIn.addEventListener('change',async()=>{
+  const f=fileIn.files&&fileIn.files[0];if(!f)return;
+  if(fileUrl)URL.revokeObjectURL(fileUrl);
+  fileUrl=URL.createObjectURL(f);fileName=f.name.replace(/\.[^.]+$/,'');
+  audio.src=fileUrl;mode='file';musicOn=false;await play();
+});
+document.addEventListener('visibilitychange',()=>{if(!musicOn)return;
+  if(mode==='box'&&ac){document.hidden?ac.suspend():ac.resume()}
+  else if(mode==='file'){document.hidden?audio.pause():audio.play().catch(()=>{})}});
+
+document.getElementById('shake').addEventListener('click',shake);
+document.getElementById('stage').addEventListener('click',shake);
+const pb=document.getElementById('pause');
+pb.addEventListener('click',()=>{paused=!paused;pb.textContent=paused?'계속':'일시정지'});
+addEventListener('keydown',e=>{if(e.code==='Space'&&e.target.tagName!=='BUTTON'){e.preventDefault();shake()}});
+}
+</script>
+<script>
+{ // 배경 별빛: 반짝이는 별 + 가끔 별똥별
+const cv=document.getElementById('sky'),ctx=cv.getContext('2d');
+const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
+let w,h,dpr,stars=[],shoot=null,nextShoot=performance.now()+3000;
+const COLS=['#ffffff','#fff3c4','#cfe6ff','#ffd9e8'];
+function size(){
+  dpr=devicePixelRatio||1;w=innerWidth;h=innerHeight;cv.width=w*dpr;cv.height=h*dpr;
+  const n=Math.round(w*h/5000);
+  stars=Array.from({length:n},()=>({x:Math.random()*w,y:Math.random()*h,r:Math.random()**2*1.6+.3,
+    sp:.6+Math.random()*2.4,ph:Math.random()*7,c:COLS[Math.floor(Math.random()*COLS.length)],big:Math.random()<.06}));
+}
+function draw(ts){
+  const t=ts/1000;
+  ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);
+  for(const s of stars){
+    const k=still?.7:.35+.65*(.5+.5*Math.sin(t*s.sp+s.ph))**3;
+    ctx.globalAlpha=k;ctx.fillStyle=s.c;
+    ctx.beginPath();ctx.arc(s.x,s.y,s.r,0,6.283);ctx.fill();
+    if(s.big&&k>.6){ // 십자 반짝임
+      const L=s.r*6*k;ctx.globalAlpha=k*.7;
+      ctx.fillRect(s.x-L,s.y-.4,L*2,.8);ctx.fillRect(s.x-.4,s.y-L,.8,L*2);
+    }
+  }
+  if(!still){
+    if(!shoot&&ts>nextShoot){const fromLeft=Math.random()<.5;
+      shoot={x:fromLeft?Math.random()*w*.4:w*(.6+Math.random()*.4),y:Math.random()*h*.35,vx:(fromLeft?1:-1)*(7+Math.random()*4),vy:2.5+Math.random()*2,life:1}}
+    if(shoot){
+      const s=shoot,g=ctx.createLinearGradient(s.x,s.y,s.x-s.vx*14,s.y-s.vy*14);
+      g.addColorStop(0,'rgba(255,255,255,'+s.life+')');g.addColorStop(1,'rgba(255,255,255,0)');
+      ctx.globalAlpha=1;ctx.strokeStyle=g;ctx.lineWidth=1.6;
+      ctx.beginPath();ctx.moveTo(s.x,s.y);ctx.lineTo(s.x-s.vx*14,s.y-s.vy*14);ctx.stroke();
+      s.x+=s.vx;s.y+=s.vy;s.life-=.012;
+      if(s.life<=0||s.x<-200||s.x>w+200||s.y>h){shoot=null;nextShoot=ts+4000+Math.random()*6000}
+    }
+  }
+  ctx.globalAlpha=1;
+  if(!still)requestAnimationFrame(draw);
+}
+size();addEventListener('resize',()=>{size();if(still)draw(0)});
+requestAnimationFrame(draw);
+}
+</script>
+</body>
+</html>
