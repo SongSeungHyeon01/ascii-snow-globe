@@ -157,7 +157,7 @@ def put_centered(y, text, color_fn):
 
 bw = 2 * RX - 8
 put_centered(BASE_Y, "_/" + "‾" * (bw - 2) + "\\_", lambda i, ch: C_BASE_DARK)
-msg = "".join(c + "\0" if ord(c) > 0x1100 else c for c in "퇴근 축하해")  # 한글은 터미널에서 2칸
+msg = "".join(c + "\0" if ord(c) > 0x1100 else c for c in "퇴근  축하해")  # 한글은 터미널에서 2칸, 폭을 짝수로 맞춰 정중앙에
 row = "|" + msg.center(bw + 2) + "|"
 put_centered(BASE_Y + 1, row,
              lambda i, ch: C_BASE if ch == "|" else C_TEXT)

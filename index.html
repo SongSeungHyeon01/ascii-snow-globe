@@ -103,10 +103,11 @@ for(let x=0;x<W;x++){for(let y=GROUND_Y;y<BASE_Y;y++){if(interior.has(key(x,y)))
 // 받침대
 const baseCells=new Map();
 function putC(y,text,colFn){const left=CX-Math.floor(text.length/2);[...text].forEach((ch,i)=>baseCells.set(key(left+i,y),[ch,colFn(ch)]))}
-const bw=2*RX-8, msg=[...'퇴근 축하해'].map(c=>c.charCodeAt(0)>0x1100?c+'\0':c).join(''); // 한글은 2칸
+const bw=2*RX-8, MSG='퇴근 축하해'; // 받침대 문구: 칸에 넣지 않고 상자 정중앙에 통째로 그림
 const center=(s,w)=>{const l=Math.floor((w-s.length)/2);return ' '.repeat(l)+s+' '.repeat(w-s.length-l)};
 putC(BASE_Y,'_/'+'‾'.repeat(bw-2)+'\\_',()=>C.baseDark);
-putC(BASE_Y+1,'|'+center(msg,bw+2)+'|',ch=>ch==='|'?C.base:C.text);
+putC(BASE_Y+1,'|'+' '.repeat(bw+2)+'|',()=>C.base);
+const MSG_X=CX-Math.floor((bw+4)/2)+(bw+4)/2; // 상자 가운데(칸 단위)
 putC(BASE_Y+2,'/'+'_'.repeat(bw+2)+'\\',()=>C.base);
 putC(BASE_Y+3,'‾'.repeat(bw+6),()=>C.baseDark);
 
@@ -201,6 +202,9 @@ function render(t){
     else if(ch.charCodeAt(0)>0x1100){ctx.font=`700 ${(cw*1.75).toFixed(2)}px "Gowun Dodum",${FONT}`;ctx.fillText(ch,px+cw,py+chh/2);ctx.font=`${(cw/0.6).toFixed(2)}px ${FONT}`}
     else ctx.fillText(ch,px+cw/2,py+chh/2);
   }
+  ctx.fillStyle=C.text;ctx.shadowColor=C.text;ctx.shadowBlur=cw*.6;
+  ctx.font=`700 ${(cw*1.75).toFixed(2)}px "Gowun Dodum",${FONT}`;
+  ctx.fillText(MSG,MSG_X*cw,(BASE_Y+1)*chh+chh/2);
   ctx.shadowBlur=0;
 }
 const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
