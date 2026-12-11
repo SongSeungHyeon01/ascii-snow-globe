@@ -103,7 +103,7 @@ for(let x=0;x<W;x++){for(let y=GROUND_Y;y<BASE_Y;y++){if(interior.has(key(x,y)))
 // 받침대
 const baseCells=new Map();
 function putC(y,text,colFn){const left=CX-Math.floor(text.length/2);[...text].forEach((ch,i)=>baseCells.set(key(left+i,y),[ch,colFn(ch)]))}
-const bw=2*RX-8, msg='MERRY  CHRISTMAS';
+const bw=2*RX-8, msg=[...'퇴근 축하해'].map(c=>c.charCodeAt(0)>0x1100?c+'\0':c).join(''); // 한글은 2칸
 const center=(s,w)=>{const l=Math.floor((w-s.length)/2);return ' '.repeat(l)+s+' '.repeat(w-s.length-l)};
 putC(BASE_Y,'_/'+'‾'.repeat(bw-2)+'\\_',()=>C.baseDark);
 putC(BASE_Y+1,'|'+center(msg,bw+2)+'|',ch=>ch==='|'?C.base:C.text);
@@ -187,7 +187,7 @@ function render(t){
   ctx.clearRect(0,0,W*cw,H*chh);
   ctx.font=`${(cw/0.6).toFixed(2)}px ${FONT}`;ctx.textAlign='center';ctx.textBaseline='middle';
   for(let y=0;y<H;y++)for(let x=0;x<W;x++){
-    const [ch,c]=grid[y][x]; if(ch===' ')continue;
+    const [ch,c]=grid[y][x]; if(ch===' '||ch==='\0')continue;
     const px=x*cw,py=y*chh;
     ctx.fillStyle=c;
     ctx.shadowColor=c;ctx.shadowBlur=GLOW.has(c)?cw*.6:0;
@@ -198,6 +198,7 @@ function render(t){
       ctx.globalAlpha=1}
     else if(ch==='‾')ctx.fillRect(px,py+chh*.08,cw+.4,Math.max(1,cw*.14));
     else if(ch==='_')ctx.fillRect(px,py+chh*.86,cw+.4,Math.max(1,cw*.14));
+    else if(ch.charCodeAt(0)>0x1100){ctx.font=`700 ${(cw*1.75).toFixed(2)}px "Gowun Dodum",${FONT}`;ctx.fillText(ch,px+cw,py+chh/2);ctx.font=`${(cw/0.6).toFixed(2)}px ${FONT}`}
     else ctx.fillText(ch,px+cw/2,py+chh/2);
   }
   ctx.shadowBlur=0;

@@ -157,7 +157,7 @@ def put_centered(y, text, color_fn):
 
 bw = 2 * RX - 8
 put_centered(BASE_Y, "_/" + "‾" * (bw - 2) + "\\_", lambda i, ch: C_BASE_DARK)
-msg = "MERRY  CHRISTMAS"
+msg = "".join(c + "\0" if ord(c) > 0x1100 else c for c in "퇴근 축하해")  # 한글은 터미널에서 2칸
 row = "|" + msg.center(bw + 2) + "|"
 put_centered(BASE_Y + 1, row,
              lambda i, ch: C_BASE if ch == "|" else C_TEXT)
@@ -320,6 +320,8 @@ def render(t, shaking, jitter):
     for row in grid:
         line, last = [pad], None
         for ch, c_ in row:
+            if ch == "\0":
+                continue
             if c_ != last and ch != " ":
                 line.append(c_ or RESET)
                 last = c_
